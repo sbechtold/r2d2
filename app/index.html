@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>R2 • Dispatch</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;background:#f1f4f9;color:#132441;font:16px system-ui;max-width:510px;padding:20px}
+header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{font-weight:800;font-size:21px;margin-bottom:18px}
+small{font:700 11px monospace;letter-spacing:1.5px;color:#51627d}
+header small{color:#134fc0;background:#dce8ff;border-radius:20px;padding:7px 11px}
+article{background:#112344;padding:18px;border-radius:22px;color:white}
+article small{color:#9fb9de}
+h1{margin:4px 0 12px;font-size:23px}
+svg{display:block;width:100%}
+h2{font-size:17px;margin:20px 0 10px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+button{background:white;color:inherit;border:1px solid #d6deec;border-radius:13px;font:600 15px system-ui;min-height:48px;padding:8px;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+button.active{background:#1457dc;color:white;opacity:1}
+section{margin:15px 0}
+#stop{background:#cb2438;color:white;width:100%;font-size:18px;border:0}
+footer button{background:none;border:0;color:#425675;font-size:13px}
+p{font-size:13px;margin:6px 0;color:#566781}
+#hint{color:#1457dc;font-weight:bold}
+</style>
+<header>R2 / Dispatch <small>SIMULATOR</small></header>
+<article><small>GROUND FLOOR</small><h1 id="status">Connecting…</h1>
+<svg viewBox="0 0 380 280" aria-label="Floor plan with robot and route"></svg></article>
+<h2>Send to room</h2>
+<nav></nav>
+<p id="hint"></p>
+<section><strong id="load">Cargo bay</strong><button id="cargo">Load item</button></section>
+<button id="stop">Stop</button>
+<footer><button id="obstacle">Add obstacle</button><button id="learn">Learn trips</button></footer>
+<p>Learning remembers completed trips until reset or server shutdown. Suggestions require your confirmation.</p>
+<script>
+const $=id=>document.getElementById(id)
+const headers={'X-Key':location.hash.slice(1)}
+const svg=document.querySelector('svg'), nav=document.querySelector('nav')
+let version=0
+function draw(s){
+  $('status').textContent=s.status
+  $('load').textContent=s.loaded?'Cargo aboard':'Empty bay'
+  $('cargo').textContent=s.loaded?'Unload item':'Load item'
+  $('cargo').disabled=!!s.path.length||s.blocked
+  $('obstacle').textContent=s.blocked?'Clear obstacle':'Add obstacle'
+  $('learn').textContent=s.learning?'Forget trips':'Learn trips'
+  $('hint').textContent=s.suggestion&&!s.path.length?'Frequent trip · '+s.suggestion:''
+  const xy=([x,y])=>[x*20+10,y*20+10]
+  let map=''
+  s.grid.forEach((row,y)=>[...row].forEach((c,x)=>{
+    if(c!='?')map+='<rect x="'+x*20+'" y="'+y*20+'" width="20" height="20" fill="'+(c=='#'?'#405779':'#1c355c')+'"/>'
+  }))
+  if(s.path.length)map+='<polyline fill="none" stroke="#69ecd1" stroke-width="4" stroke-dasharray="6 4" points="'+[s.pos,...s.path].map(xy).join(' ')+'"/>'
+  for(const [name,pt] of Object.entries(s.rooms)){
+    const [x,y]=xy(pt)
+    map+='<text x="'+x+'" y="'+(y<140?y+31:y-22)+'" fill="white" font-size="15" text-anchor="middle">'+name+'</text>'
+    if(!$(name)){
+      const b=document.createElement('button')
+      b.id=b.textContent=name
+      b.onclick=()=>send(name)
+      nav.append(b)
+    }
+    const here=String(pt)==String(s.pos)
+    $(name).className=here?'active':''
+    $(name).disabled=here||!!s.path.length||s.blocked
+  }
+  const [x,y]=xy(s.pos)
+  svg.innerHTML=map+'<circle cx="'+x+'" cy="'+y+'" r="10" stroke="white" stroke-width="3" fill="'+(s.blocked?'#ee405b':'#14c9af')+'"/>'
+}
+function offline(){$('status').textContent='Disconnected · check link'}
+async function refresh(){
+  const n=++version
+  try{
+    const r=await fetch('/state',{headers})
+    if(!r.ok)throw Error()
+    const s=await r.json()
+    if(n===version)draw(s)
+  }catch{if(n===version)offline()}
+}
+async function send(action){
+  try{
+    const r=await fetch('/command',{method:'POST',headers:{...headers,'X-Action':action}})
+    if(!r.ok)throw Error()
+    await refresh()
+  }catch{offline()}
+}
+for(const id of ['cargo','stop','obstacle','learn'])
+  $(id).onclick=()=>send(id=='learn'&&$('learn').textContent=='Forget trips'?'forget':id)
+async function poll(){await refresh();setTimeout(poll,160)}
+poll()
+</script>
+</html>
